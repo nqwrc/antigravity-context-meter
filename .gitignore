@@ -4,3 +4,5 @@ node_modules/
 .DS_Store
 Thumbs.db
 .eval_scratch/
+_archive/
+patches/
