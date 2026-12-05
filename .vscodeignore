@@ -11,3 +11,5 @@ package-lock.json
 patches/**
 NOTTE-*.md
 README.md
+_archive/**
+docs/**
