@@ -244,6 +244,14 @@ console.log("[PASS] posix: Cwd attribute selects the matching session");
 assert.strictEqual(pickedSession(posix, sysLine("throughput was 120 km/h -> fast")), "newer-unrelated");
 console.log("[PASS] posix: a mid-token 'km/h ->' fragment is not taken as a path");
 
+// A newline is two characters in the raw JSONL line, so a tag at the start of a line
+// used to sit behind a "n" and fail the boundary check.
+assert.strictEqual(pickedSession(posix, sysLine("indexed workspaces:\n/home/u/proj -> u/proj")), "matching");
+console.log("[PASS] posix: a mapping tag at the start of a line selects the matching session");
+
+assert.strictEqual(pickedSession(posix, sysLine("Active Document:\n/home/u/proj/src/a.js")), "matching");
+console.log("[PASS] posix: an 'Active Document' path on its own line selects the matching session");
+
 // --- Notifications ----------------------------------------------------------------
 // showInformationMessage renders markdown links too, so the folder name stays out of it.
 // The command handler is async, so this runs last and the summary line follows it.

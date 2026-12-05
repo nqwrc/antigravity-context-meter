@@ -73,16 +73,24 @@ function getSessionPaths(logPath) {
     const sample = lines.slice(0, 35).concat(lines.slice(-35));
 
     for (const line of sample) {
+      // Path tags live in the entry text. In the raw JSONL line a newline is the two
+      // characters "\n", which would hide a tag at the start of a line from the lookbehind.
+      let text = line;
+      try {
+        const entry = JSON.parse(line);
+        text = entry && typeof entry.content === "string" ? entry.content : "";
+      } catch (e) {}
+
       // 1. Workspace mapping tags: [URI] -> [CorpusName]
       // A POSIX path must start at a boundary, so "km/h ->" does not yield "/h".
-      const wsMatches = line.matchAll(/((?:[a-zA-Z]:[\\/]|(?<![\w.~:\/\\-])\/)[^ \t\r\n\<\>\"\'\]]+)\s*->/g);
+      const wsMatches = text.matchAll(/((?:[a-zA-Z]:[\\/]|(?<![\w.~:\/\\-])\/)[^ \t\r\n\<\>\"\'\]]+)\s*->/g);
       for (const match of wsMatches) {
         const n = normalizePath(match[1]);
         if (n) detected.add(n);
       }
 
       // 2. Active Document / open documents
-      const docMatches = line.matchAll(/(?:Active Document|open documents):\s*[\r\n\s\-]*(?:-\s*)?((?:[a-zA-Z]:[\\/]|\/)[^\r\n\(\)]+)/gi);
+      const docMatches = text.matchAll(/(?:Active Document|open documents):\s*[\r\n\s\-]*(?:-\s*)?((?:[a-zA-Z]:[\\/]|\/)[^\r\n\(\)]+)/gi);
       for (const match of docMatches) {
         const n = normalizePath(match[1]);
         if (n) detected.add(n);
