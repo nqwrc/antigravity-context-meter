@@ -10,6 +10,9 @@ const Module = require("module");
 const origRequire = Module.prototype.require;
 let settings = {};
 let statusBarItem;
+const handlers = {};
+const messages = [];
+let quickPickAction = null;
 let workspaceFolder = { uri: { fsPath: "d:\\skillshop" }, name: "skillshop" };
 
 Module.prototype.require = function (id) {
@@ -20,9 +23,9 @@ Module.prototype.require = function (id) {
         statusBarItem = { text: "", tooltip: "", backgroundColor: undefined, show() {}, dispose() {} };
         return statusBarItem;
       },
-      showInformationMessage: () => {},
+      showInformationMessage: (msg) => { messages.push(msg); },
       showWarningMessage: () => {},
-      showQuickPick: async () => null
+      showQuickPick: async (items) => items.find((i) => i.action === quickPickAction) || null
     },
     workspace: {
       get workspaceFolders() { return [workspaceFolder]; },
@@ -30,7 +33,7 @@ Module.prototype.require = function (id) {
       openTextDocument: async () => ({}),
       name: "skillshop"
     },
-    commands: { registerCommand: () => ({ dispose() {} }), executeCommand: async () => {} },
+    commands: { registerCommand: (id, fn) => { handlers[id] = fn; return { dispose() {} }; }, executeCommand: async () => {} },
     StatusBarAlignment: { Right: 2, Left: 1 },
     ThemeColor: class { constructor(id) { this.id = id; } },
     MarkdownString: class {
@@ -118,8 +121,15 @@ console.log("[PASS] Gemini 3.8 Flash is detected from the transcript");
 
 // --- Tooltip: untrusted text must never become a live command link ---------------
 const OWN_COMMANDS = ["antigravityContextMeter.showDetails", "antigravityContextMeter.openTranscript"];
-// Targets of every unescaped markdown link `](target)` in a tooltip.
-const linkTargets = (md) => [...md.matchAll(/(?<!\\)\]\(([^)]*)\)/g)].map((m) => m[1]);
+// Markdown with every backslash-escaped character removed: what is left is the syntax
+// a renderer would actually act on (an escaped "[" or ":" is plain text).
+const live = (md) => md.replace(/\\[\s\S]/g, "");
+// The text a reader sees: escapes resolved to the characters they stand for.
+const shown = (md) => md.replace(/\\([\s\S])/g, "$1");
+// Targets of every live inline link `](target)`.
+const linkTargets = (md) => [...live(md).matchAll(/\]\(([^)]*)\)/g)].map((m) => m[1]);
+// Any other way to get a link: reference style, <autolink>, or a bare scheme://host.
+const strayLinks = (md) => live(md).match(/\]\[|<[^>\s]*>|[a-z][a-z0-9+.-]*:\/\/|www\./i);
 
 function assertTooltipInert(tooltip, payloadMarker) {
   assert.deepStrictEqual(tooltip.isTrusted, { enabledCommands: OWN_COMMANDS }, "trust must be limited to own commands");
@@ -128,7 +138,8 @@ function assertTooltipInert(tooltip, payloadMarker) {
     OWN_COMMANDS.map((c) => "command:" + c),
     "only the two own links may exist: " + tooltip.value
   );
-  assert.ok(tooltip.value.includes(payloadMarker), "payload text must still be shown, inert: " + tooltip.value);
+  assert.strictEqual(strayLinks(tooltip.value), null, "no autolink or reference link may survive: " + tooltip.value);
+  assert.ok(shown(tooltip.value).includes(payloadMarker), "payload text must still be shown, inert: " + tooltip.value);
 }
 
 item = render({ tokens: 2500 });
@@ -159,6 +170,41 @@ item = render({
 });
 assertTooltipInert(item.tooltip, "command:acm");
 console.log("[PASS] tool names read from a transcript cannot inject a link into the tooltip");
+
+item = render({
+  tokens: 2500,
+  folder: { uri: { fsPath: "d:\\evil" }, name: "http://localhost/x https://evil\u3002example/login www.evil.example <http://a.example>" }
+});
+assertTooltipInert(item.tooltip, "localhost");
+assert.ok(!/(?<!\\):\/\//.test(item.tooltip.value), "no unescaped scheme separator may remain: " + item.tooltip.value);
+console.log("[PASS] a bare URL in a workspace folder name is not autolinked");
+
+item = render({
+  tokens: 2500,
+  entries: [{ source: "MODEL", type: "PLANNER_RESPONSE", content: "ok", tool_calls: [{ name: "http://localhost/x" }] }]
+});
+assertTooltipInert(item.tooltip, "localhost");
+console.log("[PASS] a bare URL in a transcript tool name is not autolinked");
+
+// The checker itself must see what it claims to see.
+assert.deepStrictEqual(linkTargets("[a](command:x) \\[b\\](command:y)"), ["command:x"]);
+assert.ok(strayLinks("see http://localhost/x") && strayLinks("<https://a.example>") && strayLinks("[a][b]"));
+assert.strictEqual(strayLinks("see http\\://localhost/x"), null);
+console.log("[PASS] the link checker ignores escaped syntax and flags live links");
+
+// --- Context limit from settings ----------------------------------------------------
+// modelContextLimit can arrive as a string from workspace settings.
+item = render({ tokens: 2500, config: { modelContextLimit: "20000" } });
+assert.ok(item.text.includes("2.5k / 20.0k (12.5%)"), item.text);
+assert.ok(item.tooltip.value.includes("/ 20,000") || item.tooltip.value.includes("/ 20.000"), item.tooltip.value);
+console.log("[PASS] a numeric string context limit is coerced to a number");
+
+for (const bad of ["abc", "", "   ", "0", "-5", 0, -1, NaN, Infinity, null, {}, "1e999"]) {
+  item = render({ tokens: 2500, config: { modelContextLimit: bad } });
+  assert.ok(!/NaN|Infinity/.test(item.text + item.tooltip.value), `limit ${JSON.stringify(bad)}: ${item.text}`);
+  assert.ok(item.text.includes("/ 1.0M (0.3%)"), `limit ${JSON.stringify(bad)} must fall back to the default: ${item.text}`);
+}
+console.log("[PASS] an unusable context limit falls back to the default, never NaN%");
 
 // --- Session matching -------------------------------------------------------------
 // The matching session is OLDER than an unrelated one, so picking it proves a real
@@ -198,4 +244,19 @@ console.log("[PASS] posix: Cwd attribute selects the matching session");
 assert.strictEqual(pickedSession(posix, sysLine("throughput was 120 km/h -> fast")), "newer-unrelated");
 console.log("[PASS] posix: a mid-token 'km/h ->' fragment is not taken as a path");
 
-console.log("=== ALL STATUS BAR TESTS COMPLETED SUCCESSFULLY ===");
+// --- Notifications ----------------------------------------------------------------
+// showInformationMessage renders markdown links too, so the folder name stays out of it.
+// The command handler is async, so this runs last and the summary line follows it.
+render({
+  tokens: 2500,
+  folder: { uri: { fsPath: "d:\\evil" }, name: "[x](command:acm.test.inert) http://localhost/x" }
+});
+quickPickAction = "copyId";
+messages.length = 0;
+handlers["antigravityContextMeter.showDetails"]().then(() => {
+  quickPickAction = null;
+  assert.strictEqual(messages.length, 1, "copying the session id must show one notification");
+  assert.ok(!/evil|command|localhost|\[|\]/.test(messages[0]), "notification must not echo the folder name: " + messages[0]);
+  console.log("[PASS] the copy-session-id notification does not echo the workspace folder name");
+  console.log("=== ALL STATUS BAR TESTS COMPLETED SUCCESSFULLY ===");
+}).catch((err) => { console.error(err); process.exit(1); });
