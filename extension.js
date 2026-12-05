@@ -18,8 +18,18 @@ function normalizePath(p) {
 
 // Neutralise Markdown in text we do not control (folder names, transcript tool names)
 // before it goes into the tooltip. Line breaks would end a table row, so they become spaces.
+// ":" is escaped so a bare "http://host" cannot be autolinked.
 function escapeMarkdown(s) {
-  return String(s).replace(/[\r\n]+/g, " ").replace(/[\\`*_{}\[\]()#+\-.!|<>~]/g, "\\$&");
+  return String(s).replace(/[\r\n]+/g, " ").replace(/[\\`*_{}\[\]()#+\-.!|<>~:]/g, "\\$&");
+}
+
+const DEFAULT_MAX_TOKENS = 1000000;
+
+// Workspace settings are untrusted and may hold a string; only a finite positive
+// number is usable as a context limit, anything else falls back to the default.
+function resolveMaxTokens(raw) {
+  const n = typeof raw === "string" && raw.trim() !== "" ? Number(raw) : raw;
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : DEFAULT_MAX_TOKENS;
 }
 
 function formatNumber(num) {
@@ -63,16 +73,24 @@ function getSessionPaths(logPath) {
     const sample = lines.slice(0, 35).concat(lines.slice(-35));
 
     for (const line of sample) {
+      // Path tags live in the entry text. In the raw JSONL line a newline is the two
+      // characters "\n", which would hide a tag at the start of a line from the lookbehind.
+      let text = line;
+      try {
+        const entry = JSON.parse(line);
+        text = entry && typeof entry.content === "string" ? entry.content : "";
+      } catch (e) {}
+
       // 1. Workspace mapping tags: [URI] -> [CorpusName]
       // A POSIX path must start at a boundary, so "km/h ->" does not yield "/h".
-      const wsMatches = line.matchAll(/((?:[a-zA-Z]:[\\/]|(?<![\w.~:\/\\-])\/)[^ \t\r\n\<\>\"\'\]]+)\s*->/g);
+      const wsMatches = text.matchAll(/((?:[a-zA-Z]:[\\/]|(?<![\w.~:\/\\-])\/)[^ \t\r\n\<\>\"\'\]]+)\s*->/g);
       for (const match of wsMatches) {
         const n = normalizePath(match[1]);
         if (n) detected.add(n);
       }
 
       // 2. Active Document / open documents
-      const docMatches = line.matchAll(/(?:Active Document|open documents):\s*[\r\n\s\-]*(?:-\s*)?((?:[a-zA-Z]:[\\/]|\/)[^\r\n\(\)]+)/gi);
+      const docMatches = text.matchAll(/(?:Active Document|open documents):\s*[\r\n\s\-]*(?:-\s*)?((?:[a-zA-Z]:[\\/]|\/)[^\r\n\(\)]+)/gi);
       for (const match of docMatches) {
         const n = normalizePath(match[1]);
         if (n) detected.add(n);
@@ -293,7 +311,7 @@ function parseTranscript(logPath) {
 
 function updateStatusBar() {
   const config = vscode.workspace.getConfiguration("antigravityContextMeter");
-  let maxTokens = config.get("modelContextLimit", 1000000);
+  let maxTokens = resolveMaxTokens(config.get("modelContextLimit", DEFAULT_MAX_TOKENS));
   const warnThreshold = config.get("warningThresholdPercent", 75);
 
   const conv = findConversationForCurrentProject();
@@ -317,7 +335,7 @@ function updateStatusBar() {
   }
 
   // If detected model has known capacity and user hasn't overridden default
-  if (stats.detectedModel && maxTokens === 1000000) {
+  if (stats.detectedModel && maxTokens === DEFAULT_MAX_TOKENS) {
     const key = stats.detectedModel.toLowerCase();
     if (MODEL_LIMITS_MAP[key]) {
       maxTokens = MODEL_LIMITS_MAP[key];
@@ -425,7 +443,7 @@ function activate(context) {
       return;
     }
 
-    const maxTokens = lastStats.maxTokens || 1000000;
+    const maxTokens = lastStats.maxTokens || DEFAULT_MAX_TOKENS;
     const pct = ((lastStats.estimatedTokens / maxTokens) * 100).toFixed(2);
     const topToolsStr = lastStats.topTools && lastStats.topTools.length > 0
       ? lastStats.topTools.map(t => `${t[0]} (${t[1]})`).join(", ")
@@ -477,7 +495,7 @@ function activate(context) {
       vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(lastStats.dirPath));
     } else if (pick.action === "copyId") {
       await vscode.env.clipboard.writeText(lastStats.convId);
-      vscode.window.showInformationMessage(`Copied Session ID for ${lastStats.projectName}`);
+      vscode.window.showInformationMessage("Copied Session ID");
     }
   });
 
