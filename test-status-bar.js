@@ -129,7 +129,7 @@ const shown = (md) => md.replace(/\\([\s\S])/g, "$1");
 // Targets of every live inline link `](target)`.
 const linkTargets = (md) => [...live(md).matchAll(/\]\(([^)]*)\)/g)].map((m) => m[1]);
 // Any other way to get a link: reference style, <autolink>, or a bare scheme://host.
-const strayLinks = (md) => live(md).match(/\]\[|<[^>\s]*>|[a-z][a-z0-9+.-]*:\/\/|www\./i);
+const strayLinks = (md) => live(md).match(/\]\[|<[^>\s]*>|[a-z][a-z0-9+.-]*:\/\/|\bwww\./i);
 
 function assertTooltipInert(tooltip, payloadMarker) {
   assert.deepStrictEqual(tooltip.isTrusted, { enabledCommands: OWN_COMMANDS }, "trust must be limited to own commands");
@@ -188,7 +188,7 @@ console.log("[PASS] a bare URL in a transcript tool name is not autolinked");
 
 // The checker itself must see what it claims to see.
 assert.deepStrictEqual(linkTargets("[a](command:x) \\[b\\](command:y)"), ["command:x"]);
-assert.ok(strayLinks("see http://localhost/x") && strayLinks("<https://a.example>") && strayLinks("[a][b]"));
+assert.ok(strayLinks("see http://localhost/x") && strayLinks("<https://a.example>") && strayLinks("[a][b]") && strayLinks("see www.evil.example"));
 assert.strictEqual(strayLinks("see http\\://localhost/x"), null);
 console.log("[PASS] the link checker ignores escaped syntax and flags live links");
 
