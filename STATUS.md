@@ -3,7 +3,7 @@
 state: next
 goal: G1
 remote: github-public
-updated: 2026-11-14
+updated: 2026-12-05
 stale-after-days: 30
 
 ## kpi
@@ -15,7 +15,7 @@ stale-after-days: 30
 ## focus
 - Release workflow defect found on review: the two publish steps had `if: env.X != ''` with `env` declared in the same step, so they were skipped without a warning and the run stayed green. The package builds (vsce 4.0.0, 12.58 KB) and the smoke test passes; the rest of the review is in the local file `NOTTE-2026-09-29.md`, which stays out of this public repo.
 - Patches 0001-0003 shipped on main via 76845d2 (pushed): lint OK, 9 test checks pass, `vsce` 4.0.0 packages 8 files, 12.94 KB, store README in the .vsix. No real run on GitHub yet.
-- Open technical points: the context limit per model in the table is an assumption, to check with a real Antigravity session; project matching works on Windows paths only, other systems fall back to the latest session.
+- Open technical points: the context limit per model in the table is an assumption, to check with a real Antigravity session; project matching recognises POSIX paths but is untested on real macOS/Linux sessions; with no match the latest session is shown.
 
 ## next
 - Owner: Open VSX first (Eclipse account with GitHub user nqwrc, Publisher Agreement, token stored as `nqwrc/OVSX_PAT`, `ovsx create-namespace nqwrc`), then the `OVSX_PAT` GitHub secret.

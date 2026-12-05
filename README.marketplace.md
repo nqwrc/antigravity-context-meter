@@ -34,7 +34,7 @@ Everything stays on your machine. The extension only reads local files, makes no
 ## Requirements
 
 - Google Antigravity IDE (VS Code engine 1.80 or newer). The extension also installs in VS Code, but it only shows data where Antigravity session files exist.
-- Developed and tested on Windows. On macOS and Linux the session folder is looked up in the same place under your home directory, but matching a session to a project relies on Windows-style paths, so the extension falls back to your most recent session. Reports from other platforms are welcome.
+- Developed and tested on Windows only. On macOS and Linux the session folder is looked up in the same place under your home directory and POSIX paths are recognised when matching a session to a project, but this has not been checked against real sessions from those platforms. When no session matches the project, the extension shows your most recent session. Reports from other platforms are welcome.
 
 ## Commands
 

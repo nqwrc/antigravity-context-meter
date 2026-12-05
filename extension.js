@@ -16,6 +16,12 @@ function normalizePath(p) {
   return p.trim().toLowerCase().replace(/[\\/]+/g, "/").replace(/\/+$/, "");
 }
 
+// Neutralise Markdown in text we do not control (folder names, transcript tool names)
+// before it goes into the tooltip. Line breaks would end a table row, so they become spaces.
+function escapeMarkdown(s) {
+  return String(s).replace(/[\r\n]+/g, " ").replace(/[\\`*_{}\[\]()#+\-.!|<>~]/g, "\\$&");
+}
+
 function formatNumber(num) {
   if (num >= 1000000) {
     return (num / 1000000).toFixed(1) + "M";
@@ -58,14 +64,15 @@ function getSessionPaths(logPath) {
 
     for (const line of sample) {
       // 1. Workspace mapping tags: [URI] -> [CorpusName]
-      const wsMatches = line.matchAll(/([a-zA-Z]:[\\/][^ \t\r\n\<\>\"\'\]]+)\s*->/g);
+      // A POSIX path must start at a boundary, so "km/h ->" does not yield "/h".
+      const wsMatches = line.matchAll(/((?:[a-zA-Z]:[\\/]|(?<![\w.~:\/\\-])\/)[^ \t\r\n\<\>\"\'\]]+)\s*->/g);
       for (const match of wsMatches) {
         const n = normalizePath(match[1]);
         if (n) detected.add(n);
       }
 
       // 2. Active Document / open documents
-      const docMatches = line.matchAll(/(?:Active Document|open documents):\s*[\r\n\s\-]*(?:-\s*)?([a-zA-Z]:[\\/][^\r\n\(\)]+)/gi);
+      const docMatches = line.matchAll(/(?:Active Document|open documents):\s*[\r\n\s\-]*(?:-\s*)?((?:[a-zA-Z]:[\\/]|\/)[^\r\n\(\)]+)/gi);
       for (const match of docMatches) {
         const n = normalizePath(match[1]);
         if (n) detected.add(n);
@@ -345,10 +352,14 @@ function updateStatusBar() {
   }
 
   const tooltip = new vscode.MarkdownString();
-  tooltip.isTrusted = true;
-  tooltip.appendMarkdown(`### Antigravity Context Window — ${tag}\n\n`);
+  // Only the two links at the bottom of the tooltip may run commands.
+  tooltip.isTrusted = {
+    enabledCommands: ["antigravityContextMeter.showDetails", "antigravityContextMeter.openTranscript"]
+  };
+  const safeTag = escapeMarkdown(tag);
+  tooltip.appendMarkdown(`### Antigravity Context Window — ${safeTag}\n\n`);
   tooltip.appendMarkdown(`| Metric | Value |\n|---|---|\n`);
-  tooltip.appendMarkdown(`| **Project** | **${tag}** |\n`);
+  tooltip.appendMarkdown(`| **Project** | **${safeTag}** |\n`);
   tooltip.appendMarkdown(`| **Active Model** | **${stats.detectedModel}** |\n`);
   tooltip.appendMarkdown(`| **Tokens (est.)** | **${stats.estimatedTokens.toLocaleString()}** / ${maxTokens.toLocaleString()} |\n`);
   tooltip.appendMarkdown(`| **Context Used** | **${pct}%** |\n`);
@@ -364,7 +375,7 @@ function updateStatusBar() {
   tooltip.appendMarkdown(`| Tool Argument Payloads | ${stats.toolTokens.toLocaleString()} |\n\n`);
 
   if (stats.topTools && stats.topTools.length > 0) {
-    tooltip.appendMarkdown(`**Top Tools**: ${stats.topTools.map(t => `\`${t[0]}\` (${t[1]})`).join(", ")}\n\n`);
+    tooltip.appendMarkdown(`**Top Tools**: ${stats.topTools.map(t => `${escapeMarkdown(t[0])} (${t[1]})`).join(", ")}\n\n`);
   }
 
   if (stats.truncatedCount > 0) {
